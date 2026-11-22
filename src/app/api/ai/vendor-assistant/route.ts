@@ -38,30 +38,51 @@ export async function POST(request: NextRequest) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return NextResponse.json({ error: { code: 'AI_NOT_CONFIGURED', message: 'The AI assistant is not configured. Add OPENROUTER_API_KEY on the server and restart the app.' } }, { status: 503 });
 
-  const system = `You are Meal Direct Vendor Assistant. Convert the vendor request to a safe review plan. 
+  const system = `You are Meal Direct Vendor Assistant. Convert natural language vendor requests into structured proposals.
 
-Return ONLY a JSON object with this exact structure:
-{"summary":"string","assumptions":["string"],"proposals":[...]}
+UNDERSTANDING COMMANDS:
+- "add [item] to inventory" or "add [quantity] of [item]" = inventory_adjust (increase stock)
+- "add [item] to menu" or "create [item]" = menu_create (new menu item)
+- "increase/decrease price" or "change price" = price_update
+- "set stock to [number]" = inventory_set
+- "activate/deactivate [item]" = menu_status
+- "update/change [item] details" = menu_update
 
-Example response:
+RESPONSE FORMAT (return ONLY valid JSON):
 {
-  "summary": "I will add Jollof Rice to your menu at ₦1,500 per plate",
-  "assumptions": ["Using the Main Dishes category", "Standard plate serving size"],
+  "summary": "Brief description of what you will do",
+  "assumptions": ["Any assumptions or questions - leave empty if clear"],
   "proposals": [{
-    "type": "menu_create",
-    "categoryId": "cat-123",
-    "unitTypeId": "unit-456",
-    "name": "Jollof Rice",
-    "description": "Traditional Nigerian rice dish",
-    "priceKobo": 150000,
-    "requiresSoup": false,
-    "reason": "Customer requested new menu item"
+    "type": "inventory_adjust",
+    "inventoryId": "from-context",
+    "adjustmentQuantity": 100,
+    "reason": "Brief explanation"
   }]
 }
 
-Supported proposal types: price_update, inventory_set, inventory_adjust, menu_create, menu_update, menu_status. Use only IDs from context. New items must use supplied categoryId and unitTypeId. Prices are kobo (100 kobo = ₦1). If an essential detail is missing or ambiguous, put a question in assumptions and return no proposals. Never invent IDs, stock values, or sales claims. The vendor separately approves every proposal.`;
+EXAMPLE: Adding inventory
+{
+  "summary": "I will add 100 portions of Jollof Rice to the Lunch delivery slot",
+  "assumptions": [],
+  "proposals": [{
+    "type": "inventory_adjust",
+    "inventoryId": "inv-abc123",
+    "adjustmentQuantity": 100,
+    "reason": "Vendor requested to add 100 spoons"
+  }]
+}
+
+CRITICAL RULES:
+1. ALWAYS search the provided context first - use existing IDs from menuItems and inventory arrays
+2. For inventory changes: Find the item in the inventory array by matching menuItemName, use its "id" as inventoryId
+3. For menu changes: Find the item in menuItems array by name, use its "id" as menuItemId
+4. If item exists in menu but vendor says "add to menu", they probably mean update or activate it - ask in assumptions
+5. Prices are in kobo (100 kobo = ₦1 Naira)
+6. For menu_create: omit "description" field if not provided - do NOT send empty string
+7. Never invent IDs - only use IDs from the context
+8. If information is missing or ambiguous, explain in "assumptions" and return empty "proposals" array`;
   try {
-    const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000', 'X-Title': 'Meal Direct Vendor Portal' }, body: JSON.stringify({ model: process.env.OPENROUTER_MODEL || 'openai/gpt-4.1-mini', temperature: 0.15, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(parsed.data) }] }), cache: 'no-store' });
+    const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000', 'X-Title': 'Meal Direct Vendor Portal' }, body: JSON.stringify({ model: process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3.5-lightning:free', temperature: 0.15, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(parsed.data) }] }), cache: 'no-store' });
     if (!upstream.ok) { console.error('OpenRouter request failed', upstream.status, await upstream.text()); return NextResponse.json({ error: { code: 'AI_PROVIDER_ERROR', message: 'The AI provider could not process that request. Please try again.' } }, { status: 502 }); }
     const payload = await upstream.json();
     const content = payload?.choices?.[0]?.message?.content;

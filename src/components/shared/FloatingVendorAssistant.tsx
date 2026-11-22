@@ -70,7 +70,11 @@ export function FloatingVendorAssistant() {
       if (proposal.type === 'price_update') await menuApi.update(proposal.menuItemId, { priceKobo: proposal.priceKobo });
       else if (proposal.type === 'inventory_set') await inventoryApi.update(proposal.inventoryId, { quantityTotal: proposal.quantityTotal, expectedVersion: proposal.expectedVersion });
       else if (proposal.type === 'inventory_adjust') await inventoryApi.adjust(proposal.inventoryId, { adjustmentQuantity: proposal.adjustmentQuantity, reason: proposal.reason, metadata: { source: 'vendor_ai_assistant' } });
-      else if (proposal.type === 'menu_create') await menuApi.create({ categoryId: proposal.categoryId, unitTypeId: proposal.unitTypeId, name: proposal.name, description: proposal.description, priceKobo: proposal.priceKobo, requiresSoup: proposal.requiresSoup });
+      else if (proposal.type === 'menu_create') {
+        const body: any = { categoryId: proposal.categoryId, unitTypeId: proposal.unitTypeId, name: proposal.name, priceKobo: proposal.priceKobo, requiresSoup: proposal.requiresSoup };
+        if (proposal.description && proposal.description.trim()) body.description = proposal.description;
+        await menuApi.create(body);
+      }
       else if (proposal.type === 'menu_update') { const { type: _type, menuItemId, reason: _reason, ...body } = proposal; await menuApi.update(menuItemId, body); }
       else await (proposal.active ? menuApi.activate(proposal.menuItemId) : menuApi.deactivate(proposal.menuItemId));
       return index;
