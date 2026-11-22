@@ -42,9 +42,11 @@ export async function POST(request: NextRequest) {
 
 UNDERSTANDING COMMANDS:
 - "add [item] to inventory" or "add [quantity] of [item]" = inventory_adjust (increase stock)
+  * ONLY works if inventory row already exists for that delivery slot
+  * If vendor doesn't specify slot (Lunch/Dinner/etc), ask which slot in assumptions
 - "add [item] to menu" or "create [item]" = menu_create (new menu item)
 - "increase/decrease price" or "change price" = price_update
-- "set stock to [number]" = inventory_set
+- "set stock to [number]" = inventory_set (requires existing inventory row)
 - "activate/deactivate [item]" = menu_status
 - "update/change [item] details" = menu_update
 
@@ -74,7 +76,11 @@ EXAMPLE: Adding inventory
 
 CRITICAL RULES:
 1. ALWAYS search the provided context first - use existing IDs from menuItems and inventory arrays
-2. For inventory changes: Find the item in the inventory array by matching menuItemName, use its "id" as inventoryId
+2. For inventory changes: 
+   - Search the inventory array by matching menuItemName
+   - If NO matching inventory row exists, explain in "assumptions" that inventory must be created first
+   - If MULTIPLE slots exist (Lunch, Dinner), ask which slot in "assumptions"
+   - Use the inventory row's "id" as inventoryId
 3. For menu changes: Find the item in menuItems array by name, use its "id" as menuItemId
 4. If item exists in menu but vendor says "add to menu", they probably mean update or activate it - ask in assumptions
 5. Prices are in kobo (100 kobo = ₦1 Naira)
