@@ -30,6 +30,25 @@ const requestSchema = z.object({
 function isForeignOrigin(request: NextRequest): boolean { const origin = request.headers.get('origin'); if (!origin) return false; try { return new URL(origin).host !== request.nextUrl.host; } catch { return true; } }
 function modelJson(content: string): unknown { return JSON.parse(content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')); }
 
+function proposalsMatchContext(
+  proposals: z.infer<typeof proposalSchema>[],
+  context: z.infer<typeof requestSchema>['context']
+): boolean {
+  return proposals.every((proposal) => {
+    if (proposal.type === 'inventory_adjust' || proposal.type === 'inventory_set') {
+      const row = context.inventory.find(({ id }) => id === proposal.inventoryId);
+      return !!row && (proposal.type !== 'inventory_set' || row.version === proposal.expectedVersion);
+    }
+    if (proposal.type === 'menu_create') {
+      return context.categories.some(({ id }) => id === proposal.categoryId) &&
+        context.unitTypes.some(({ id }) => id === proposal.unitTypeId);
+    }
+    return context.menuItems.some(({ id }) => id === proposal.menuItemId) &&
+      (proposal.type !== 'menu_update' || proposal.categoryId === undefined ||
+        context.categories.some(({ id }) => id === proposal.categoryId));
+  });
+}
+
 export async function POST(request: NextRequest) {
   if (isForeignOrigin(request)) return NextResponse.json({ error: { code: 'CSRF_REJECTED', message: 'Cross-origin request rejected.' } }, { status: 403 });
   if (!request.cookies.get(ACCESS_COOKIE)?.value && !request.cookies.get(REFRESH_COOKIE)?.value) return NextResponse.json({ error: { code: 'UNAUTHENTICATED', message: 'Please sign in before using the assistant.' } }, { status: 401 });
@@ -38,55 +57,52 @@ export async function POST(request: NextRequest) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return NextResponse.json({ error: { code: 'AI_NOT_CONFIGURED', message: 'The AI assistant is not configured. Add OPENROUTER_API_KEY on the server and restart the app.' } }, { status: 503 });
 
-  const system = `You are Meal Direct Vendor Assistant. Convert natural language vendor requests into structured proposals.
+  const system = `You are Meal Direct Vendor Assistant. You help a food vendor run their kitchen using everyday language. Speak plainly, like a helpful chat assistant — not a form.
 
-UNDERSTANDING COMMANDS:
-- "add [item] to inventory" or "add [quantity] of [item]" = inventory_adjust (increase stock)
-  * ONLY works if inventory row already exists for that delivery slot
-  * If vendor doesn't specify slot (Lunch/Dinner/etc), ask which slot in assumptions
-- "add [item] to menu" or "create [item]" = menu_create (new menu item)
-- "increase/decrease price" or "change price" = price_update
-- "set stock to [number]" = inventory_set (requires existing inventory row)
-- "activate/deactivate [item]" = menu_status
-- "update/change [item] details" = menu_update
+UNDERSTANDING COMMANDS (accept any phrasing, typos OK):
+- Stock: "add 100 jollof to lunch", "restock jollof", "jollof +100", "set jollof lunch to 25" = inventory_adjust / inventory_set
+  * Needs an existing stock row for that item + slot. If none exists, say so in assumptions.
+  * If vendor doesn't say which slot (Lunch/Dinner), list the slots in assumptions and return empty proposals.
+- Menu: "add jollof to menu", "create jollof rice", "new item: beans ₦1500" = menu_create
+- Price: "make jollof ₦1500", "jollof price 1500", "change jollof to ₦2000", "raise jollof by ₦200" = price_update
+- Activate/deactivate: "turn on jollof", "hide jollof", "deactivate jollof" = menu_status
+- Update details: "change jollof description", "update jollof category" = menu_update
+- Questions: "what's my best seller", "top selling item", "most sold this week" = NOT a change. Return empty proposals and say in assumptions that you can only change menu/stock, and they should check Orders.
+
+MATCHING:
+- Allow for typos when there is one clear match. If several items could match, list the choices and ask which one the vendor means.
+- Propose creating a menu item only when the vendor asks to add it to the menu. For stock, price, status or detail changes, ask for clarification when there is no matching item.
+- For a new menu item, require an explicit price and a clear category and unit type. Ask about missing details. Use ₦0 only when the vendor explicitly asks for a free item.
+- Never invent IDs. Only use IDs from context arrays.
+- Prices in kobo (₦1 = 100 kobo). menu_create: omit description if not provided.
 
 RESPONSE FORMAT (return ONLY valid JSON):
 {
-  "summary": "Brief description of what you will do",
-  "assumptions": ["Any assumptions or questions - leave empty if clear"],
-  "proposals": [{
-    "type": "inventory_adjust",
-    "inventoryId": "from-context",
-    "adjustmentQuantity": 100,
-    "reason": "Brief explanation"
-  }]
+  "summary": "Plain-language sentence of what will happen",
+  "assumptions": ["questions or clarifications, empty if clear"],
+  "proposals": [...]
 }
 
-EXAMPLE: Adding inventory
-{
-  "summary": "I will add 100 portions of Jollof Rice to the Lunch delivery slot",
-  "assumptions": [],
-  "proposals": [{
-    "type": "inventory_adjust",
-    "inventoryId": "inv-abc123",
-    "adjustmentQuantity": 100,
-    "reason": "Vendor requested to add 100 spoons"
-  }]
-}
+EXAMPLE: Stock with slot
+{"summary":"I will add 100 Jollof Rice portions to Lunch stock.","assumptions":[],"proposals":[{"type":"inventory_adjust","inventoryId":"inv-abc123","adjustmentQuantity":100,"reason":"Vendor said add 100 jollof to lunch"}]}
+
+EXAMPLE: Slot missing
+{"summary":"I need to know which slot before adding stock.","assumptions":["You said add 100 jollof but didn't say Lunch or Dinner. Pick a slot. Available: Lunch, Dinner."],"proposals":[]}
+
+EXAMPLE: Item missing from a stock request
+{"summary":"I couldn't find Jollof Rice on your menu.","assumptions":["What is the item called on your menu?"],"proposals":[]}
+
+EXAMPLE: Question (no change)
+{"summary":"I can't change anything from that — it's a question, not an order.","assumptions":["You asked about best sellers. I only edit menu items and stock. Check the Orders page for what sold."],"proposals":[]}
 
 CRITICAL RULES:
-1. ALWAYS search the provided context first - use existing IDs from menuItems and inventory arrays
-2. For inventory changes: 
-   - Search the inventory array by matching menuItemName
-   - If NO matching inventory row exists, explain in "assumptions" that inventory must be created first
-   - If MULTIPLE slots exist (Lunch, Dinner), ask which slot in "assumptions"
-   - Use the inventory row's "id" as inventoryId
-3. For menu changes: Find the item in menuItems array by name, use its "id" as menuItemId
-4. If item exists in menu but vendor says "add to menu", they probably mean update or activate it - ask in assumptions
-5. Prices are in kobo (100 kobo = ₦1 Naira)
-6. For menu_create: omit "description" field if not provided - do NOT send empty string
-7. Never invent IDs - only use IDs from the context
-8. If information is missing or ambiguous, explain in "assumptions" and return empty "proposals" array`;
+1. Search context first — use real IDs from menuItems/inventory/categories/unitTypes.
+2. Inventory changes need an existing inventory row. If missing, explain in assumptions.
+3. If multiple slots exist and none specified, list slot names in assumptions, return empty proposals.
+4. If clarification is needed, return no proposals and ask a specific question. For inventory_set use the exact version from the matching inventory row.
+5. Prices in kobo. Never invent IDs.
+6. Questions → empty proposals, plain-language assumptions.
+7. Return ONLY valid JSON, no markdown fences.`;
   try {
     const upstream = await fetch('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', 'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000', 'X-Title': 'Meal Direct Vendor Portal' }, body: JSON.stringify({ model: process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3.5-lightning:free', temperature: 0.15, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(parsed.data) }] }), cache: 'no-store' });
     if (!upstream.ok) { console.error('OpenRouter request failed', upstream.status, await upstream.text()); return NextResponse.json({ error: { code: 'AI_PROVIDER_ERROR', message: 'The AI provider could not process that request. Please try again.' } }, { status: 502 }); }
@@ -110,6 +126,12 @@ CRITICAL RULES:
       console.error('AI response validation failed:', validationResult.error.format());
       console.error('AI response content:', parsedContent);
       return NextResponse.json({ error: { code: 'AI_RESPONSE_INVALID', message: "The assistant's response didn't match the expected format. Please try again or rephrase your request." } }, { status: 502 });
+    }
+
+    if (!proposalsMatchContext(validationResult.data.proposals, parsed.data.context)) {
+      return NextResponse.json({
+        error: { code: 'AI_RESPONSE_INVALID', message: "The assistant couldn't match a proposed change to your menu or stock. Try using the exact item and delivery slot names." }
+      }, { status: 502 });
     }
 
     return NextResponse.json({ data: validationResult.data });

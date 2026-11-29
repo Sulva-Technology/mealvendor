@@ -13,5 +13,6 @@ export const routes = {
     reviews: "/reviews",
     profile: "/profile",
     settings: "/settings",
+    assistant: "/assistant",
   },
 } as const;

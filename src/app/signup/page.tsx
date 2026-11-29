@@ -73,19 +73,14 @@ export default function SignupPage() {
     }
   };
 
-  // Re-send confirmation. Endpoint is 200 non-enumerating; treat any non-network
-  // response as success and show a neutral acknowledgement.
   const handleResend = async () => {
     setResending(true);
+    setSubmitError(null);
     try {
       await authApi.resendConfirmation(email.trim());
       setResent(true);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
-        setSubmitError('Could not reach the server. It may be waking up — please try again.');
-      } else {
-        setResent(true);
-      }
+    } catch {
+      setSubmitError('We could not request a new email. Please try again in a moment.');
     } finally {
       setResending(false);
     }
@@ -124,7 +119,7 @@ export default function SignupPage() {
           </Link>
           {resent ? (
             <p className="text-xs text-[var(--color-muted-foreground)]">
-              A new link is on its way. Check your inbox and spam folder.
+              If your email still needs confirming, check your inbox and spam folder for a new link.
             </p>
           ) : (
             <button
@@ -136,6 +131,7 @@ export default function SignupPage() {
               {resending ? 'Resending…' : "Didn't get it? Resend confirmation email"}
             </button>
           )}
+          {submitError && <p role="alert" className="text-sm text-[var(--color-error)]">{submitError}</p>}
         </div>
       </div>
     );

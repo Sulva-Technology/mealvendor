@@ -216,6 +216,19 @@ export const PAGE_TUTORIALS: PageTutorial[] = [
     ],
   },
   {
+    route: '/assistant',
+    title: 'AI Assistant',
+    frequency: 'as_needed',
+    why: 'Ask for menu, price, or stock changes in everyday words. The assistant draws up a plan and you review and apply every action yourself — nothing changes until you tap Apply.',
+    steps: [
+      'Open the assistant and say what you want, for example "Add 100 Jollof Rice to Lunch stock" or "Raise Jollof Rice price to ₦1,500".',
+      'Review each proposed change. To add a dish, ask to add it to the menu and include its price.',
+      'If a dish exists in more than one slot, pick the slot before applying.',
+      'Tap "Apply" to confirm each change, or the X to dismiss one you do not want.',
+    ],
+    tips: ['Pick misspellings from the suggestions that appear as you type.', 'Nothing is saved until you select Apply.'],
+  },
+  {
     route: '/settings',
     title: 'Settings',
     frequency: 'once',
