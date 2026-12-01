@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
+
+const subscribe = () => () => {};
 
 /**
  * Lightweight accessible modal dialog. Rendered in a portal on document.body so
@@ -17,6 +19,7 @@ export function Modal({
   description,
   children,
   size = 'md',
+  keepMounted = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -24,9 +27,9 @@ export function Modal({
   description?: string;
   children: React.ReactNode;
   size?: 'sm' | 'md' | 'lg';
+  keepMounted?: boolean;
 }) {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(subscribe, () => true, () => false);
 
   useEffect(() => {
     if (!open) return;
@@ -42,7 +45,7 @@ export function Modal({
     };
   }, [open, onClose]);
 
-  if (!open || !mounted) return null;
+  if ((!open && !keepMounted) || !mounted) return null;
 
   const maxW = size === 'sm' ? 'max-w-sm' : size === 'lg' ? 'max-w-2xl' : 'max-w-md';
 
@@ -52,6 +55,8 @@ export function Modal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      inert={!open}
+      style={open ? undefined : { display: 'none' }}
     >
       <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
       <div
