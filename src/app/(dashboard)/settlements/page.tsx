@@ -8,6 +8,7 @@ import { MetricCard, TonalCard } from '@/src/components/shared/Cards';
 import { EmptyState, ErrorState, LoadingState } from '@/src/components/shared/QueryStates';
 import { StatusChip } from '@/src/components/shared/StatusChip';
 import { settlementsApi, qk } from '@/src/lib/api/vendor';
+import { WithdrawalCard } from '@/src/components/settlements/WithdrawalCard';
 import { OwnerOnly } from '@/src/components/shared/OwnerOnly';
 import { formatDate, formatNaira, settlementStatusChip, prettifyEnum } from '@/src/lib/format';
 
@@ -79,6 +80,8 @@ function SettlementsInner() {
           </button>
         </div>
       </div>
+
+      <WithdrawalCard />
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-6">
         <MetricCard title="Gross sales" value={formatNaira(gross)} subtext="Food + delivery share" />

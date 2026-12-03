@@ -322,6 +322,28 @@ export interface CreateAdjustmentBody {
 // --- Settlements ---
 export type SettlementStatus = 'draft' | 'approved' | 'paid' | 'cancelled';
 
+export interface VendorWithdrawalBalance {
+  availableKobo: number;
+  pendingKobo: number;
+  processingKobo: number;
+  minimumKobo: number;
+  holdMinutes: number;
+  /** Most withdrawable per day, in kobo. 0 means no cap. */
+  dailyLimitKobo: number;
+  /** Still allowed today under the cap; null when there is no cap. */
+  dailyRemainingKobo: number | null;
+  payoutAccountReady: boolean;
+  enabled: boolean;
+  canWithdraw: boolean;
+}
+
+export interface VendorWithdrawalResult {
+  settlementId: string;
+  amountKobo: number;
+  status: 'pending' | 'success' | 'processing';
+  reference: string | null;
+}
+
 export interface SettlementSummary {
   id: string;
   campusId: string;

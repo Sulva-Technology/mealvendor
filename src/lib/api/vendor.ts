@@ -7,6 +7,8 @@ import type {
   ReceiptView,
   RegisterPrinterBody,
   VendorPrinter,
+  VendorWithdrawalBalance,
+  VendorWithdrawalResult,
   AcceptInviteBody,
   AuthUser,
   Campus,
@@ -210,6 +212,7 @@ export const qk = {
   inventory: (date?: string, slotId?: string) =>
     ['vendor', 'inventory', date ?? '', slotId ?? ''] as const,
   settlements: () => ['vendor', 'settlements'] as const,
+  withdrawalBalance: () => ['vendor', 'withdrawal-balance'] as const,
   settlement: (id: string) => ['vendor', 'settlement', id] as const,
   reviews: () => ['vendor', 'reviews'] as const,
   availability: () => ['vendor', 'availability'] as const,
@@ -347,6 +350,11 @@ export const inventoryApi = {
 };
 
 // --- Settlements (read-only for vendors) ---
+export const withdrawalsApi = {
+  balance: () => fetchApi<VendorWithdrawalBalance>('/vendor/withdrawals/balance'),
+  request: () => fetchApi<VendorWithdrawalResult>('/vendor/withdrawals', { method: 'POST' }),
+};
+
 export const settlementsApi = {
   list: () => fetchApi<SettlementSummary[]>('/vendor/settlements'),
   get: (id: string) => fetchApi<SettlementDetail>(`/vendor/settlements/${id}`),
