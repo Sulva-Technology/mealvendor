@@ -328,6 +328,10 @@ export interface VendorWithdrawalBalance {
   processingKobo: number;
   minimumKobo: number;
   holdMinutes: number;
+  /** Fee taken from a withdrawal of the available balance (Paystack's transfer fee). */
+  withdrawalFeeKobo: number;
+  /** What reaches the bank: available minus the fee. */
+  receiveKobo: number;
   /** Most withdrawable per day, in kobo. 0 means no cap. */
   dailyLimitKobo: number;
   /** Still allowed today under the cap; null when there is no cap. */

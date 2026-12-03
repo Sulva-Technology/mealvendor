@@ -101,6 +101,12 @@ export function WithdrawalCard() {
           <dd className="text-lg font-semibold">{formatNaira(balance.processingKobo)}</dd>
         </div>
       </dl>
+      {balance.availableKobo > 0 && balance.withdrawalFeeKobo > 0 && (
+        <p className="text-sm text-[var(--color-muted-foreground)]">
+          Withdrawing now: {formatNaira(balance.withdrawalFeeKobo)} transfer fee, you receive{' '}
+          <span className="font-semibold text-[var(--color-foreground)]">{formatNaira(balance.receiveKobo)}</span>.
+        </p>
+      )}
       {blocked && <p className="text-sm text-[var(--color-muted-foreground)]">{blocked}</p>}
       {notice && (
         <p role="status" className={`text-sm ${noticeColour}`}>
@@ -111,7 +117,8 @@ export function WithdrawalCard() {
         (confirming ? (
           <div className="space-y-3">
             <p className="text-sm text-[var(--color-muted-foreground)]">
-              Send {formatNaira(balance.availableKobo)} to your approved payout account?
+              Send {formatNaira(balance.receiveKobo)} to your approved payout account
+              {balance.withdrawalFeeKobo > 0 ? ` (${formatNaira(balance.withdrawalFeeKobo)} transfer fee deducted)` : ''}?
             </p>
             <div className="flex flex-wrap gap-3">
               <button
