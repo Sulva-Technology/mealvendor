@@ -1,12 +1,15 @@
 'use client';
 
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Clock, Layers, MapPin, Package, Truck } from 'lucide-react';
 import { TonalCard } from '@/src/components/shared/Cards';
 import { EmptyState, ErrorState, LoadingState } from '@/src/components/shared/QueryStates';
 import { StatusChip } from '@/src/components/shared/StatusChip';
+import { SlotGroupHeader } from '@/src/components/shared/SlotGroupHeader';
+import { useSlotInfo } from '@/src/lib/hooks/useSlotInfo';
+import { groupBySlot } from '@/src/lib/slot-groups';
 import { batchesApi, qk } from '@/src/lib/api/vendor';
 import type { BatchSummary } from '@/src/lib/api/types';
 import { batchStatusChip, formatDate, formatTime, prettifyEnum } from '@/src/lib/format';
@@ -14,7 +17,18 @@ import { batchLocationLabel, batchReadyCounts, handoffStatusLabel } from '@/src/
 
 export default function BatchesPage() {
   const query = useQuery({ queryKey: qk.batches(), queryFn: batchesApi.list });
-  const batches = query.data ?? [];
+  const batches = useMemo(() => query.data ?? [], [query.data]);
+  const slotInfo = useSlotInfo();
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // Group by service date + delivery slot, earliest slot first (matches admin).
+  const groups = useMemo(() => groupBySlot(batches, slotInfo), [batches, slotInfo]);
+  const toggle = (key: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   return (
     <div className="space-y-6">
@@ -30,10 +44,31 @@ export default function BatchesPage() {
       ) : batches.length === 0 ? (
         <EmptyState title="No batches" description="Batches appear once orders are grouped into delivery slots." icon={Layers} />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
-          {batches.map((batch) => (
-            <BatchCard key={batch.id} summary={batch} />
-          ))}
+        <div className="space-y-4">
+          {groups.map((group) => {
+            const isCollapsed = collapsed.has(group.key);
+            return (
+              <div key={group.key} className="overflow-hidden rounded-2xl border border-[var(--color-border)]">
+                <div className="bg-gray-50">
+                  <SlotGroupHeader
+                    group={group}
+                    count={group.items.length}
+                    noun="batch"
+                    collapsed={isCollapsed}
+                    onToggle={() => toggle(group.key)}
+                    right={`${group.items.reduce((n, b) => n + b.orderCount, 0)} orders`}
+                  />
+                </div>
+                {!isCollapsed && (
+                  <div className="grid gap-4 border-t border-[var(--color-border)] p-4 lg:grid-cols-2">
+                    {group.items.map((batch) => (
+                      <BatchCard key={batch.id} summary={batch} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

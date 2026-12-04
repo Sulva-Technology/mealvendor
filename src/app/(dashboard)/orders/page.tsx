@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, Check, Clock, CreditCard, Search, Truck, UserRound } from 'lucide-react';
@@ -10,6 +10,9 @@ import { EmptyState, ErrorState, LoadingState } from '@/src/components/shared/Qu
 import { StatusChip } from '@/src/components/shared/StatusChip';
 import { ordersApi, qk } from '@/src/lib/api/vendor';
 import type { OrderSummary } from '@/src/lib/api/types';
+import { SlotGroupHeader } from '@/src/components/shared/SlotGroupHeader';
+import { useSlotInfo } from '@/src/lib/hooks/useSlotInfo';
+import { groupBySlot } from '@/src/lib/slot-groups';
 import { features } from '@/src/config/features';
 import { formatDate, formatNaira, formatTime, orderStatusChip, orderStatusLabel, orderVendorTotalKobo } from '@/src/lib/format';
 import {
@@ -33,6 +36,8 @@ export default function OrdersPage() {
   const [filter, setFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const slotInfo = useSlotInfo();
   const queryClient = useQueryClient();
 
   const query = useQuery({
@@ -52,6 +57,20 @@ export default function OrdersPage() {
       order.id.toLowerCase().includes(q)
     );
   });
+
+  // Group by service date + delivery slot, earliest slot first (matches admin).
+  const slotGroups = useMemo(
+    () => groupBySlot(orders, slotInfo, (o) => o.deliverySlotName),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [query.data, search, slotInfo],
+  );
+  const toggleGroup = (key: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   const acceptable = orders.filter((order) => ACCEPTABLE.has(order.orderStatus));
   const selectedAcceptable = acceptable.filter((order) => selected.has(order.id));
@@ -183,101 +202,119 @@ export default function OrdersPage() {
                   <th className="px-6 py-4 font-medium">Next action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {orders.map((order) => {
-                  const canSelect = ACCEPTABLE.has(order.orderStatus);
-                  const rawAction = nextOrderAction(order.orderStatus);
-                  // Hide rider-pickup confirm until the backend ships the endpoint.
-                  const action = rawAction === 'confirm_pickup' && !features.orderHandoffConfirm ? null : rawAction;
-                  const stage = vendorOrderStage(order.orderStatus);
-                  return (
-                    <tr key={order.id} className="transition-colors hover:bg-gray-50/50">
-                      <td className="px-4 py-4">
-                        <input
-                          type="checkbox"
-                          checked={selected.has(order.id)}
-                          onChange={() => toggleOne(order.id)}
-                          disabled={!canSelect}
-                          aria-label={`Select order ${order.orderNumber}`}
-                          className="h-4 w-4 rounded border-[var(--color-border)] accent-[var(--color-primary)] disabled:opacity-30"
+              {slotGroups.map((group) => {
+                const isCollapsed = collapsed.has(group.key);
+                return (
+                  <tbody key={group.key} className="divide-y divide-[var(--color-border)] border-b border-[var(--color-border)] last:border-b-0">
+                    <tr className="bg-gray-50">
+                      <td colSpan={8} className="p-0">
+                        <SlotGroupHeader
+                          group={group}
+                          count={group.items.length}
+                          noun="order"
+                          collapsed={isCollapsed}
+                          onToggle={() => toggleGroup(group.key)}
+                          right={formatNaira(group.items.reduce((sum, o) => sum + orderVendorTotalKobo(o), 0))}
                         />
                       </td>
-                      <td className="px-6 py-4 font-medium text-[var(--color-foreground)]">
-                        <div className="flex items-start gap-2">
-                          <Box className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-muted-foreground)]" />
-                          <div className="min-w-0">
-                            <OrderItemsInline id={order.id} fallback={order.orderNumber} />
-                            <p className="text-xs text-[var(--color-muted-foreground)]">{order.orderNumber}</p>
-                            {order.specialNotes && (
-                              <p className="mt-1 max-w-xs truncate text-xs text-[var(--color-warning)]" title={order.specialNotes}>
-                                Note: {order.specialNotes}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="space-y-1">
-                          <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-foreground)]">
-                            <Clock className="h-3.5 w-3.5 text-[var(--color-muted-foreground)]" />
-                            {formatDate(order.serviceDate)} · {order.scheduledAt ? formatTime(order.scheduledAt) : order.deliverySlotName || formatTime(order.createdAt)}
-                          </span>
-                          <span className="block text-xs text-[var(--color-muted-foreground)]">Placed {formatTime(order.createdAt)}</span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="space-y-1">
-                          <span className="flex items-center gap-1.5 text-xs font-medium">
-                            <UserRound className="h-3.5 w-3.5 text-[var(--color-muted-foreground)]" />
-                            {customerSafeId(order.customerId)}
-                          </span>
-                          <span className="block text-xs capitalize text-[var(--color-muted-foreground)]">
-                            {order.deliveryMode?.replace(/_/g, ' ') || 'Delivery'} / {order.locationName || 'No location'}
-                            {order.roomNumber ? ` · Room ${order.roomNumber}` : ''}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="space-y-1">
-                          <span className="flex items-center gap-1.5 text-xs font-medium">
-                            <CreditCard className="h-3.5 w-3.5 text-[var(--color-muted-foreground)]" />
-                            {paymentStatusLabel(order)}
-                          </span>
-                          <span className="flex items-center gap-1.5 text-xs text-[var(--color-muted-foreground)]">
-                            <Truck className="h-3.5 w-3.5" />
-                            {riderAssignmentLabel(order)}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 font-medium tabular-nums text-[var(--color-foreground)]">
-                        {formatNaira(orderVendorTotalKobo(order))}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="space-y-1">
-                          <StatusChip status={orderStatusChip(order.orderStatus)} label={orderStatusLabel(order.orderStatus)} />
-                          <p className="text-xs text-[var(--color-muted-foreground)]">{vendorOrderStageLabel(stage)}</p>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                          {action && (
-                            <button
-                              onClick={() => runAction.mutate({ order, action })}
-                              disabled={runAction.isPending}
-                              className="rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--color-primary)]/90 disabled:opacity-50"
-                            >
-                              {runAction.isPending ? 'Working...' : orderActionLabel(action)}
-                            </button>
-                          )}
-                          <Link href={`/orders/${order.id}`} className="text-sm font-medium text-[var(--color-primary)] hover:underline">
-                            Detail
-                          </Link>
-                        </div>
-                      </td>
                     </tr>
-                  );
-                })}
-              </tbody>
+                    {!isCollapsed &&
+                    group.items.map((order) => {
+                      const canSelect = ACCEPTABLE.has(order.orderStatus);
+                      const rawAction = nextOrderAction(order.orderStatus);
+                      // Hide rider-pickup confirm until the backend ships the endpoint.
+                      const action = rawAction === 'confirm_pickup' && !features.orderHandoffConfirm ? null : rawAction;
+                      const stage = vendorOrderStage(order.orderStatus);
+                      return (
+                        <tr key={order.id} className="transition-colors hover:bg-gray-50/50">
+                          <td className="px-4 py-4">
+                            <input
+                              type="checkbox"
+                              checked={selected.has(order.id)}
+                              onChange={() => toggleOne(order.id)}
+                              disabled={!canSelect}
+                              aria-label={`Select order ${order.orderNumber}`}
+                              className="h-4 w-4 rounded border-[var(--color-border)] accent-[var(--color-primary)] disabled:opacity-30"
+                            />
+                          </td>
+                          <td className="px-6 py-4 font-medium text-[var(--color-foreground)]">
+                            <div className="flex items-start gap-2">
+                              <Box className="mt-0.5 h-4 w-4 shrink-0 text-[var(--color-muted-foreground)]" />
+                              <div className="min-w-0">
+                                <OrderItemsInline id={order.id} fallback={order.orderNumber} />
+                                <p className="text-xs text-[var(--color-muted-foreground)]">{order.orderNumber}</p>
+                                {order.specialNotes && (
+                                  <p className="mt-1 max-w-xs truncate text-xs text-[var(--color-warning)]" title={order.specialNotes}>
+                                    Note: {order.specialNotes}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="space-y-1">
+                              <span className="flex items-center gap-1.5 text-xs font-medium text-[var(--color-foreground)]">
+                                <Clock className="h-3.5 w-3.5 text-[var(--color-muted-foreground)]" />
+                                {formatDate(order.serviceDate)} · {order.scheduledAt ? formatTime(order.scheduledAt) : order.deliverySlotName || formatTime(order.createdAt)}
+                              </span>
+                              <span className="block text-xs text-[var(--color-muted-foreground)]">Placed {formatTime(order.createdAt)}</span>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="space-y-1">
+                              <span className="flex items-center gap-1.5 text-xs font-medium">
+                                <UserRound className="h-3.5 w-3.5 text-[var(--color-muted-foreground)]" />
+                                {customerSafeId(order.customerId)}
+                              </span>
+                              <span className="block text-xs capitalize text-[var(--color-muted-foreground)]">
+                                {order.deliveryMode?.replace(/_/g, ' ') || 'Delivery'} / {order.locationName || 'No location'}
+                                {order.roomNumber ? ` · Room ${order.roomNumber}` : ''}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="space-y-1">
+                              <span className="flex items-center gap-1.5 text-xs font-medium">
+                                <CreditCard className="h-3.5 w-3.5 text-[var(--color-muted-foreground)]" />
+                                {paymentStatusLabel(order)}
+                              </span>
+                              <span className="flex items-center gap-1.5 text-xs text-[var(--color-muted-foreground)]">
+                                <Truck className="h-3.5 w-3.5" />
+                                {riderAssignmentLabel(order)}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4 font-medium tabular-nums text-[var(--color-foreground)]">
+                            {formatNaira(orderVendorTotalKobo(order))}
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="space-y-1">
+                              <StatusChip status={orderStatusChip(order.orderStatus)} label={orderStatusLabel(order.orderStatus)} />
+                              <p className="text-xs text-[var(--color-muted-foreground)]">{vendorOrderStageLabel(stage)}</p>
+                            </div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="flex items-center gap-2">
+                              {action && (
+                                <button
+                                  onClick={() => runAction.mutate({ order, action })}
+                                  disabled={runAction.isPending}
+                                  className="rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--color-primary)]/90 disabled:opacity-50"
+                                >
+                                  {runAction.isPending ? 'Working...' : orderActionLabel(action)}
+                                </button>
+                              )}
+                              <Link href={`/orders/${order.id}`} className="text-sm font-medium text-[var(--color-primary)] hover:underline">
+                                Detail
+                              </Link>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                );
+              })}
             </table>
           </div>
         )}
