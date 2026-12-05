@@ -11,7 +11,7 @@ export type VendorOrderStage =
 
 // v2 order-status collapse: vendor path is paid -> ready in one tap. The
 // accept/prepare steps (and their endpoints) were removed backend-side.
-export type VendorOrderAction = 'ready' | 'confirm_pickup';
+export type VendorOrderAction = 'ready' | 'confirm_pickup' | 'handover';
 
 export const SUPPORT_CATEGORIES = [
   'payment_order_mismatch',
@@ -91,12 +91,16 @@ export function vendorOrderStageLabel(stage: VendorOrderStage): string {
   }
 }
 
-export function nextOrderAction(status: OrderStatus | string): VendorOrderAction | null {
+export function nextOrderAction(
+  status: OrderStatus | string,
+  fulfillmentType?: 'delivery' | 'pickup'
+): VendorOrderAction | null {
   switch (vendorOrderStage(status)) {
     case 'new':
       return 'ready';
     case 'ready_for_pickup':
-      return 'confirm_pickup';
+      // A pickup order is handed to the customer (code check), not to a rider.
+      return fulfillmentType === 'pickup' ? 'handover' : 'confirm_pickup';
     default:
       return null;
   }
@@ -108,11 +112,33 @@ export function orderActionLabel(action: VendorOrderAction): string {
       return 'Mark ready for pickup';
     case 'confirm_pickup':
       return 'Confirm rider pickup';
+    case 'handover':
+      return 'Hand over to customer';
   }
 }
 
 export function canRunOrderAction(order: OrderSummary, action: VendorOrderAction): boolean {
-  return nextOrderAction(order.orderStatus) === action;
+  return nextOrderAction(order.orderStatus, order.fulfillmentType) === action;
+}
+
+export function isPickupOrder(order: { fulfillmentType?: 'delivery' | 'pickup' }): boolean {
+  return order.fulfillmentType === 'pickup';
+}
+
+/** Where the order goes: the delivery location, or "Customer pickup" for pickup orders. */
+export function orderDestinationLabel(order: Partial<OrderSummary>): string {
+  if (isPickupOrder(order)) return 'Customer pickup';
+  return order.locationName || 'No location';
+}
+
+/** The stage label, worded for pickup orders (no rider involved). */
+export function orderStageLabel(order: Partial<OrderSummary>): string {
+  const stage = vendorOrderStage(order.orderStatus ?? '');
+  if (isPickupOrder(order)) {
+    if (stage === 'ready_for_pickup') return 'Waiting for customer';
+    if (stage === 'completed') return 'Handed to customer';
+  }
+  return vendorOrderStageLabel(stage);
 }
 
 export function customerSafeId(customerId?: string | null): string {
@@ -127,6 +153,7 @@ export function paymentStatusLabel(order: OrderSummary): string {
 }
 
 export function riderAssignmentLabel(order: Partial<OrderSummary>): string {
+  if (isPickupOrder(order)) return 'No rider (pickup)';
   if (order.riderAssignmentStatus) return order.riderAssignmentStatus;
   if (order.riderName) return 'Assigned';
   if (vendorOrderStage(order.orderStatus ?? '') === 'ready_for_pickup') return 'Awaiting rider';

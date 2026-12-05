@@ -16,6 +16,8 @@ import {
   canRunOrderAction,
   customerSafeId,
   nextOrderAction,
+  orderDestinationLabel,
+  orderStageLabel,
   orderActionLabel,
   paymentStatusLabel,
   riderAssignmentLabel,
@@ -76,6 +78,7 @@ export default function OrdersPage() {
     mutationFn: ({ order, action }: { order: OrderSummary; action: NextAction }) => {
       if (!canRunOrderAction(order, action)) throw new Error('Invalid status transition for this order.');
       if (action === 'ready') return ordersApi.ready(order.id);
+      if (action === 'handover') throw new Error('Open the order and enter the customer pickup code.');
       return ordersApi.confirmRiderPickup(order.id);
     },
     onSuccess: invalidateOrders,
@@ -186,7 +189,7 @@ export default function OrdersPage() {
               <tbody className="divide-y divide-[var(--color-border)]">
                 {orders.map((order) => {
                   const canSelect = ACCEPTABLE.has(order.orderStatus);
-                  const rawAction = nextOrderAction(order.orderStatus);
+                  const rawAction = nextOrderAction(order.orderStatus, order.fulfillmentType);
                   // Hide rider-pickup confirm until the backend ships the endpoint.
                   const action = rawAction === 'confirm_pickup' && !features.orderHandoffConfirm ? null : rawAction;
                   const stage = vendorOrderStage(order.orderStatus);
@@ -232,7 +235,7 @@ export default function OrdersPage() {
                             {customerSafeId(order.customerId)}
                           </span>
                           <span className="block text-xs capitalize text-[var(--color-muted-foreground)]">
-                            {order.deliveryMode?.replace(/_/g, ' ') || 'Delivery'} / {order.locationName || 'No location'}
+                            {order.fulfillmentType === 'pickup' ? '' : `${order.deliveryMode?.replace(/_/g, ' ') || 'Delivery'} / `}{orderDestinationLabel(order)}
                             {order.roomNumber ? ` · Room ${order.roomNumber}` : ''}
                           </span>
                         </div>
@@ -255,12 +258,20 @@ export default function OrdersPage() {
                       <td className="px-6 py-4">
                         <div className="space-y-1">
                           <StatusChip status={orderStatusChip(order.orderStatus)} label={orderStatusLabel(order.orderStatus)} />
-                          <p className="text-xs text-[var(--color-muted-foreground)]">{vendorOrderStageLabel(stage)}</p>
+                          <p className="text-xs text-[var(--color-muted-foreground)]">{orderStageLabel(order)}</p>
                         </div>
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2">
-                          {action && (
+                          {action === 'handover' && (
+                            <Link
+                              href={`/orders/${order.id}`}
+                              className="rounded-lg bg-[var(--color-primary)] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[var(--color-primary)]/90"
+                            >
+                              {orderActionLabel(action)}
+                            </Link>
+                          )}
+                          {action && action !== 'handover' && (
                             <button
                               onClick={() => runAction.mutate({ order, action })}
                               disabled={runAction.isPending}

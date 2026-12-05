@@ -77,11 +77,14 @@ export interface OrderSummary {
   serviceDate: string;
   deliverySlotId: string;
   deliverySlotName: string;
-  locationId: string;
-  locationName: string;
+  /** Null for pickup orders (no delivery location). */
+  locationId: string | null;
+  locationName: string | null;
   roomNumber?: string | null;
   orderStatus: OrderStatus;
   deliveryMode: string;
+  /** 'pickup' = customer collects from the vendor (no rider, no delivery fee). Absent on older API versions = delivery. */
+  fulfillmentType?: 'delivery' | 'pickup';
   foodSubtotalKobo: number;
   deliveryFeeKobo: number;
   discountKobo: number;

@@ -250,6 +250,15 @@ export const ordersApi = {
    */
   confirmRiderPickup: (id: string) =>
     fetchApi<OrderDetail>(`/vendor/orders/${id}/handoff/confirm`, { method: 'POST' }),
+  /**
+   * Pickup orders only: hand a ready order to the customer by entering the 4-digit code on
+   * their order. 400 = wrong code, 429 = locked after repeated wrong codes.
+   */
+  handover: (id: string, code: string) =>
+    fetchApi<OrderDetail>(`/vendor/orders/${id}/handover`, {
+      method: 'POST',
+      body: JSON.stringify({ code }),
+    }),
 };
 
 // --- Menu ---

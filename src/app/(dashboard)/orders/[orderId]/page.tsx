@@ -8,6 +8,7 @@ import { SupportAction } from '@/src/components/shared/SupportAction';
 import { TonalCard } from '@/src/components/shared/Cards';
 import { ErrorState, LoadingState } from '@/src/components/shared/QueryStates';
 import { StatusChip } from '@/src/components/shared/StatusChip';
+import { PickupHandoverCard } from '@/src/components/orders/PickupHandoverCard';
 import { ordersApi, qk } from '@/src/lib/api/vendor';
 import type { OrderDetail } from '@/src/lib/api/types';
 import { features } from '@/src/config/features';
@@ -16,7 +17,10 @@ import {
   canRunOrderAction,
   customerSafeId,
   handoffStatusLabel,
+  isPickupOrder,
   nextOrderAction,
+  orderDestinationLabel,
+  orderStageLabel,
   orderActionLabel,
   paymentStatusLabel,
   riderAssignmentLabel,
@@ -49,6 +53,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderId:
     mutationFn: ({ order, action }: { order: OrderDetail; action: NextAction }) => {
       if (!canRunOrderAction(order, action)) throw new Error('Invalid status transition for this order.');
       if (action === 'ready') return ordersApi.ready(order.id);
+      // 'handover' needs the customer's code: it runs from PickupHandoverCard, not this mutation.
+      if (action === 'handover') throw new Error('Enter the customer pickup code to hand over this order.');
       return ordersApi.confirmRiderPickup(order.id);
     },
     onSuccess,
@@ -58,7 +64,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderId:
   if (query.isError || !query.data) return <ErrorState error={query.error} onRetry={() => query.refetch()} />;
 
   const order = query.data;
-  const rawAction = nextOrderAction(order.orderStatus);
+  const pickup = isPickupOrder(order);
+  const rawAction = nextOrderAction(order.orderStatus, order.fulfillmentType);
   // Hide rider-pickup confirm until the backend ships the endpoint.
   const action = rawAction === 'confirm_pickup' && !features.orderHandoffConfirm ? null : rawAction;
   const stage = vendorOrderStage(order.orderStatus);
@@ -86,8 +93,8 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderId:
         <div className="grid gap-3 sm:grid-cols-3">
           {[
             ['New order', stage === 'new'],
-            ['Ready / pickup', ['ready_for_pickup', 'picked_up_by_rider', 'completed'].includes(stage)],
-            ['Handed off', ['picked_up_by_rider', 'completed'].includes(stage)],
+            [pickup ? 'Ready for customer' : 'Ready / pickup', ['ready_for_pickup', 'picked_up_by_rider', 'completed'].includes(stage)],
+            [pickup ? 'Handed to customer' : 'Handed off', ['picked_up_by_rider', 'completed'].includes(stage)],
           ].map(([label, done]) => (
             <div key={String(label)} className={`rounded-lg border p-3 ${done ? 'border-[var(--color-primary)]/30 bg-[var(--color-primary)]/5' : 'border-[var(--color-border)] bg-gray-50'}`}>
               <p className={`text-sm font-medium ${done ? 'text-[var(--color-primary)]' : 'text-[var(--color-muted-foreground)]'}`}>{label}</p>
@@ -145,12 +152,21 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderId:
           </TonalCard>
 
           <TonalCard>
-            <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">Delivery and rider handoff</h2>
+            <h2 className="mb-4 text-base font-semibold text-[var(--color-foreground)]">{pickup ? 'Customer pickup' : 'Delivery and rider handoff'}</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <Info icon={Clock} label="Scheduled" value={order.scheduledAt ? formatDateTime(order.scheduledAt) : order.deliverySlotName || order.serviceDate} />
-              <Info icon={MapPin} label="Delivery/pickup type" value={`${prettifyEnum(order.deliveryMode)} / ${order.locationName || 'No location'}${order.roomNumber ? ` · Room ${order.roomNumber}` : ''}`} />
-              <Info icon={Truck} label="Rider" value={order.riderName || riderAssignmentLabel(order)} detail={order.riderContact || 'Contact not provided'} />
-              <Info icon={ShieldCheck} label="Handoff" value={handoffStatusLabel(order)} detail={order.handoffCode ? `Code ${order.handoffCode}` : 'No handoff code yet'} />
+              {pickup ? (
+                <>
+                  <Info icon={MapPin} label="Fulfilment" value={orderDestinationLabel(order)} detail="The customer collects this order from you. No rider is assigned." />
+                  <Info icon={ShieldCheck} label="Handover" value={orderStageLabel(order)} detail="Verified with the customer's 4-digit code" />
+                </>
+              ) : (
+                <>
+                  <Info icon={MapPin} label="Delivery/pickup type" value={`${prettifyEnum(order.deliveryMode)} / ${orderDestinationLabel(order)}${order.roomNumber ? ` · Room ${order.roomNumber}` : ''}`} />
+                  <Info icon={Truck} label="Rider" value={order.riderName || riderAssignmentLabel(order)} detail={order.riderContact || 'Contact not provided'} />
+                  <Info icon={ShieldCheck} label="Handoff" value={handoffStatusLabel(order)} detail={order.handoffCode ? `Code ${order.handoffCode}` : 'No handoff code yet'} />
+                </>
+              )}
             </div>
             <div className="mt-4 grid gap-3 rounded-lg border border-[var(--color-border)] bg-gray-50 p-4 text-sm sm:grid-cols-3">
               <div>
@@ -170,11 +186,13 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderId:
         </div>
 
         <div className="space-y-6">
-          {action ? (
+          {action === 'handover' ? (
+            <PickupHandoverCard order={order} onHandedOver={onSuccess} />
+          ) : action ? (
             <TonalCard className="border-[var(--color-primary)]/20 bg-[var(--color-primary)]/5 shadow-sm">
               <h3 className="mb-2 text-sm font-semibold text-[var(--color-primary)]">Next vendor action</h3>
               <p className="mb-4 text-sm text-[var(--color-foreground)]">
-                Current stage: {vendorOrderStageLabel(stage)}.
+                Current stage: {orderStageLabel(order)}.
               </p>
               <button
                 onClick={() => runAction.mutate({ order, action })}
@@ -204,7 +222,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ orderId:
             </div>
           </TonalCard>
 
-          {features.supportIssues && (
+          {features.supportIssues && !pickup && (
             <TonalCard>
               <h3 className="mb-3 text-sm font-semibold text-[var(--color-foreground)]">Handoff issue actions</h3>
               <div className="flex flex-wrap gap-2">
