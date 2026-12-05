@@ -451,6 +451,9 @@ export interface VendorProfile {
   pickupEnabled?: boolean;
   /** Where/how customers collect a pickup order. */
   pickupInstructions?: string | null;
+  /** Daily pickup window, 24h "HH:MM" (Africa/Lagos). Both null = no stated hours. */
+  pickupOpensAt?: string | null;
+  pickupClosesAt?: string | null;
   /**
    * Vendor's own takeaway/packaging fee in kobo. `null` = no override → the
    * platform global default (₦200) applies. Must be ≤ the campus's
@@ -472,6 +475,9 @@ export interface UpdateVendorProfileBody {
   pickupEnabled?: boolean;
   /** Max 500 chars; `null` clears. */
   pickupInstructions?: string | null;
+  /** Send both together, or null for both to clear. Opening must be before closing. */
+  pickupOpensAt?: string | null;
+  pickupClosesAt?: string | null;
   /** ₦ takeaway fee in kobo; `null` clears the override (falls back to default). */
   serviceFeeKobo?: number | null;
 }

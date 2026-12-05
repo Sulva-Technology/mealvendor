@@ -37,6 +37,7 @@ import {
   deletePushToken,
   type PushReadiness,
 } from '@/src/lib/push-notifications';
+import { validatePickupHours } from '@/src/lib/pickup-hours';
 
 // Platform fallback when a vendor sets no override (kept in sync with backend default).
 const DEFAULT_SERVICE_FEE_KOBO = 20000; // ₦200
@@ -300,19 +301,34 @@ function PickupCard({ profile }: { profile: VendorProfile }) {
   const queryClient = useQueryClient();
   const [enabled, setEnabled] = useState(profile.pickupEnabled ?? false);
   const [instructions, setInstructions] = useState(profile.pickupInstructions ?? '');
+  const [opensAt, setOpensAt] = useState(profile.pickupOpensAt ?? '');
+  const [closesAt, setClosesAt] = useState(profile.pickupClosesAt ?? '');
+  const [hoursError, setHoursError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
     setEnabled(profile.pickupEnabled ?? false);
     setInstructions(profile.pickupInstructions ?? '');
-  }, [profile.pickupEnabled, profile.pickupInstructions]);
+    setOpensAt(profile.pickupOpensAt ?? '');
+    setClosesAt(profile.pickupClosesAt ?? '');
+  }, [profile.pickupEnabled, profile.pickupInstructions, profile.pickupOpensAt, profile.pickupClosesAt]);
 
   const save = useMutation({
-    mutationFn: () =>
-      profileApi.update({
+    mutationFn: () => {
+      const hours = validatePickupHours(opensAt, closesAt);
+      if (!hours.ok) throw new Error(hours.error);
+      return profileApi.update({
         pickupEnabled: enabled,
         pickupInstructions: instructions.trim() || null,
-      }),
+        pickupOpensAt: hours.opensAt,
+        pickupClosesAt: hours.closesAt,
+      });
+    },
+    onMutate: () => setHoursError(null),
+    onError: (err) => {
+      const hours = validatePickupHours(opensAt, closesAt);
+      if (!hours.ok) setHoursError(err instanceof Error ? err.message : hours.error);
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.profile() });
       setSaved(true);
@@ -369,13 +385,40 @@ function PickupCard({ profile }: { profile: VendorProfile }) {
           </div>
         )}
 
+        {enabled && (
+          <div>
+            <p className="block text-sm font-medium text-[var(--color-foreground)] mb-1">Pickup hours (optional)</p>
+            <div className="flex items-center gap-3">
+              <input
+                type="time"
+                aria-label="Pickup opens at"
+                value={opensAt}
+                onChange={(e) => setOpensAt(e.target.value)}
+                className="px-3 py-2 border border-[var(--color-border)] rounded-lg text-sm"
+              />
+              <span className="text-sm text-[var(--color-muted-foreground)]">to</span>
+              <input
+                type="time"
+                aria-label="Pickup closes at"
+                value={closesAt}
+                onChange={(e) => setClosesAt(e.target.value)}
+                className="px-3 py-2 border border-[var(--color-border)] rounded-lg text-sm"
+              />
+            </div>
+            <p className="text-xs text-[var(--color-muted-foreground)] mt-1">
+              Customers see these hours. Same-day pickup orders are refused once closing time passes. Leave both empty for no stated hours.
+            </p>
+            {hoursError && <p className="text-xs text-red-600 mt-1" role="alert">{hoursError}</p>}
+          </div>
+        )}
+
         <div className="flex items-center justify-end gap-3 pt-2">
           {saved && (
             <span className="text-sm text-[var(--color-success)] flex items-center gap-1">
               <Check className="w-4 h-4" /> Saved
             </span>
           )}
-          {save.isError && <span className="text-sm text-red-600">Could not save. Try again.</span>}
+          {save.isError && !hoursError && <span className="text-sm text-red-600">Could not save. Try again.</span>}
           <button
             onClick={() => save.mutate()}
             disabled={save.isPending}
