@@ -486,6 +486,15 @@ function PushNotificationsCard() {
     },
   });
 
+  const sendTest = useMutation({
+    mutationFn: async () => {
+      setMessage(null);
+      await notificationsApi.sendTestPush();
+    },
+    onSuccess: () => setMessage('Test notification sent. It should appear on this device within a few seconds.'),
+    onError: (error) => setMessage((error as Error).message),
+  });
+
   const busy = checking || enable.isPending || disable.isPending;
   const canEnable = readiness.ready && !enabledOnDevice && !busy;
   const canDisable = readiness.ready && enabledOnDevice && !busy;
@@ -517,6 +526,18 @@ function PushNotificationsCard() {
           >
             {checking ? 'Checking device' : enabledOnDevice ? 'Enabled' : PUSH_STATUS_COPY[readiness.reason]}
           </span>
+
+          {enabledOnDevice && (
+            <button
+              type="button"
+              onClick={() => sendTest.mutate()}
+              disabled={busy || sendTest.isPending}
+              className="inline-flex min-w-[150px] items-center justify-center gap-2 rounded-lg bg-[var(--color-primary)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--color-primary)]/90 disabled:opacity-50"
+            >
+              {sendTest.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Send test push
+            </button>
+          )}
 
           {enabledOnDevice ? (
             <button

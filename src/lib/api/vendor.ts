@@ -410,6 +410,8 @@ export const notificationsApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  /** Send a test push to every active device of the current user. Backend responds 204. */
+  sendTestPush: () => fetchApi<void>('/me/device-tokens/test', { method: 'POST' }),
   /** Unregister an FCM token (e.g. on logout). Backend responds 204. */
   deleteDeviceToken: (token: string) =>
     fetchApi<void>(`/me/device-tokens/${encodeURIComponent(token)}`, {
