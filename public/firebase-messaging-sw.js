@@ -39,6 +39,10 @@ messaging.onBackgroundMessage((payload) => {
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     tag: data.tag || data.id || 'meal-direct-vendor-notification',
+    // New-order alerts should stay visible until the vendor acts on them.
+    requireInteraction: true,
+    renotify: true,
+    vibrate: [200, 100, 200],
     data: { url: targetUrl, notificationId: data.id || null },
   });
 });

@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Box, Check, Clock, CreditCard, Search, Truck, UserRound } from 'lucide-react';
+import { Box, Check, ChevronDown, ChevronRight, Clock, CreditCard, Search, Truck, UserRound } from 'lucide-react';
 import { TonalCard } from '@/src/components/shared/Cards';
 import { OrderItemsInline } from '@/src/components/shared/OrderItemsInline';
 import { EmptyState, ErrorState, LoadingState } from '@/src/components/shared/QueryStates';
@@ -29,11 +29,44 @@ const ACCEPTABLE = new Set(['paid']);
 
 type NextAction = NonNullable<ReturnType<typeof nextOrderAction>>;
 
+type SlotGroup = { key: string; label: string; sortKey: string; orders: OrderSummary[] };
+type DayGroup = { date: string; slots: SlotGroup[] };
+
+// Group orders by service date (newest first), then by delivery time slot (earliest first).
+function groupOrders(orders: OrderSummary[]): DayGroup[] {
+  const days = new Map<string, Map<string, SlotGroup>>();
+  for (const order of orders) {
+    const date = order.serviceDate ? order.serviceDate.slice(0, 10) : 'unscheduled';
+    const label = order.deliverySlotName || (order.scheduledAt ? formatTime(order.scheduledAt) : 'No time slot');
+    const key = order.deliverySlotId || label;
+    const slots = days.get(date) ?? new Map<string, SlotGroup>();
+    const slot = slots.get(key) ?? { key, label, sortKey: order.scheduledAt || label, orders: [] };
+    if (order.scheduledAt && order.scheduledAt < slot.sortKey) slot.sortKey = order.scheduledAt;
+    slot.orders.push(order);
+    slots.set(key, slot);
+    days.set(date, slots);
+  }
+  return [...days.entries()]
+    .sort(([a], [b]) => (a === 'unscheduled' ? 1 : b === 'unscheduled' ? -1 : b.localeCompare(a)))
+    .map(([date, slots]) => ({
+      date,
+      slots: [...slots.values()].sort((x, y) => x.sortKey.localeCompare(y.sortKey)),
+    }));
+}
+
 export default function OrdersPage() {
   const [filter, setFilter] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const queryClient = useQueryClient();
+  const toggleSlot = (key: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
 
   const query = useQuery({
     queryKey: qk.orders({ status: filter }),
@@ -53,6 +86,7 @@ export default function OrdersPage() {
     );
   });
 
+  const groups = groupOrders(orders);
   const acceptable = orders.filter((order) => ACCEPTABLE.has(order.orderStatus));
   const selectedAcceptable = acceptable.filter((order) => selected.has(order.id));
   const allSelected = acceptable.length > 0 && selectedAcceptable.length === acceptable.length;
@@ -150,29 +184,67 @@ export default function OrdersPage() {
         <p className="text-sm text-[var(--color-error)]">{((acceptSelected.error || runAction.error) as Error).message}</p>
       )}
 
-      <TonalCard className="p-0 overflow-hidden">
-        {query.isLoading ? (
-          <div className="p-6">
-            <LoadingState label="Loading orders..." rows={4} />
-          </div>
-        ) : query.isError ? (
+      {query.isLoading ? (
+        <TonalCard>
+          <LoadingState label="Loading orders..." rows={4} />
+        </TonalCard>
+      ) : query.isError ? (
+        <TonalCard className="p-0 overflow-hidden">
           <ErrorState error={query.error} onRetry={() => query.refetch()} />
-        ) : orders.length === 0 ? (
+        </TonalCard>
+      ) : orders.length === 0 ? (
+        <TonalCard className="p-0 overflow-hidden">
           <EmptyState title="No orders found" description="Paid customer orders for this filter appear here." icon={Box} />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1120px] text-left text-sm">
-              <thead className="border-b border-[var(--color-border)] bg-gray-50/50 text-xs uppercase text-[var(--color-muted-foreground)]">
+        </TonalCard>
+      ) : (
+        <div className="space-y-8">
+          {acceptable.length > 0 && (
+            <label className="flex items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
+              <input
+                type="checkbox"
+                checked={allSelected}
+                onChange={toggleAll}
+                aria-label="Select all acceptable orders"
+                className="h-4 w-4 rounded border-[var(--color-border)] accent-[var(--color-primary)]"
+              />
+              Select all new orders
+            </label>
+          )}
+          {groups.map((day) => (
+            <section key={day.date} className="space-y-3">
+              <h2 className="flex items-center gap-2 text-lg font-semibold text-[var(--color-foreground)]">
+                {day.date === 'unscheduled' ? 'No service date' : formatDate(day.date)}
+                <span className="text-xs font-normal text-[var(--color-muted-foreground)]">
+                  {day.slots.reduce((n, s) => n + s.orders.length, 0)} order(s)
+                </span>
+              </h2>
+              {day.slots.map((slot) => {
+                const key = `${day.date}|${slot.key}`;
+                const open = !collapsed.has(key);
+                return (
+                  <TonalCard key={key} className="p-0 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => toggleSlot(key)}
+                      aria-expanded={open}
+                      className="flex w-full items-center justify-between gap-3 bg-gray-50/50 px-4 py-3 text-left transition-colors hover:bg-gray-100/60"
+                    >
+                      <span className="flex items-center gap-2 text-sm font-semibold text-[var(--color-foreground)]">
+                        {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                        <Clock className="h-4 w-4 text-[var(--color-muted-foreground)]" />
+                        {slot.label}
+                      </span>
+                      <span className="rounded-full bg-[var(--color-primary)]/10 px-2.5 py-0.5 text-xs font-medium text-[var(--color-primary)]">
+                        {slot.orders.length} order{slot.orders.length === 1 ? '' : 's'}
+                      </span>
+                    </button>
+                    {open && (
+                      <div className="overflow-x-auto border-t border-[var(--color-border)]">
+                        <table className="w-full min-w-[1120px] text-left text-sm">
+                          <thead className="border-b border-[var(--color-border)] bg-gray-50/50 text-xs uppercase text-[var(--color-muted-foreground)]">
                 <tr>
                   <th className="w-10 px-4 py-4 font-medium">
-                    <input
-                      type="checkbox"
-                      checked={allSelected}
-                      onChange={toggleAll}
-                      disabled={acceptable.length === 0}
-                      aria-label="Select all acceptable orders"
-                      className="h-4 w-4 rounded border-[var(--color-border)] accent-[var(--color-primary)] disabled:opacity-40"
-                    />
+
                   </th>
                   <th className="px-6 py-4 font-medium">Order ID / items</th>
                   <th className="px-6 py-4 font-medium">Schedule</th>
@@ -183,8 +255,8 @@ export default function OrdersPage() {
                   <th className="px-6 py-4 font-medium">Next action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--color-border)]">
-                {orders.map((order) => {
+                          <tbody className="divide-y divide-[var(--color-border)]">
+                            {slot.orders.map((order) => {
                   const canSelect = ACCEPTABLE.has(order.orderStatus);
                   const rawAction = nextOrderAction(order.orderStatus);
                   // Hide rider-pickup confirm until the backend ships the endpoint.
@@ -277,11 +349,17 @@ export default function OrdersPage() {
                     </tr>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </TonalCard>
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </TonalCard>
+                );
+              })}
+            </section>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

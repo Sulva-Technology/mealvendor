@@ -28,6 +28,8 @@ export function PushForeground() {
 
       // Nudge the unread badge + inbox to refetch immediately.
       qc.invalidateQueries({ queryKey: qk.notifications() });
+      // A new paid order should show on the board/dashboard right away.
+      qc.invalidateQueries({ queryKey: ['vendor', 'orders'] });
 
       // Pop a transient in-app toast (FCM suppresses the system notification while
       // the tab is focused). Matches the admin/rider foreground behaviour.
