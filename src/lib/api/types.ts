@@ -444,6 +444,10 @@ export interface VendorProfile {
   status: 'pending' | 'approved' | 'suspended' | 'deactivated';
   active: boolean;
   defaultDeliveryMode: DeliveryMode;
+  /** Vendor offers customer self-pickup (no delivery fee, no rider). Off by default. */
+  pickupEnabled?: boolean;
+  /** Where/how customers collect a pickup order. */
+  pickupInstructions?: string | null;
   /**
    * Vendor's own takeaway/packaging fee in kobo. `null` = no override → the
    * platform global default (₦200) applies. Must be ≤ the campus's
@@ -462,6 +466,9 @@ export interface UpdateVendorProfileBody {
   logoUrl?: string | null;
   kitchenLocation?: string | null;
   defaultDeliveryMode?: DeliveryMode;
+  pickupEnabled?: boolean;
+  /** Max 500 chars; `null` clears. */
+  pickupInstructions?: string | null;
   /** ₦ takeaway fee in kobo; `null` clears the override (falls back to default). */
   serviceFeeKobo?: number | null;
 }

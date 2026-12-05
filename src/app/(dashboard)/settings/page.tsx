@@ -296,6 +296,99 @@ function LogoCard({ profile }: { profile: VendorProfile }) {
   );
 }
 
+function PickupCard({ profile }: { profile: VendorProfile }) {
+  const queryClient = useQueryClient();
+  const [enabled, setEnabled] = useState(profile.pickupEnabled ?? false);
+  const [instructions, setInstructions] = useState(profile.pickupInstructions ?? '');
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setEnabled(profile.pickupEnabled ?? false);
+    setInstructions(profile.pickupInstructions ?? '');
+  }, [profile.pickupEnabled, profile.pickupInstructions]);
+
+  const save = useMutation({
+    mutationFn: () =>
+      profileApi.update({
+        pickupEnabled: enabled,
+        pickupInstructions: instructions.trim() || null,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: qk.profile() });
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2500);
+    },
+  });
+
+  return (
+    <TonalCard>
+      <div className="flex items-start gap-4 mb-6">
+        <div className="p-3 bg-gray-100 rounded-xl">
+          <Store className="w-6 h-6 text-[var(--color-primary)]" />
+        </div>
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Customer Pickup</h2>
+          <p className="text-sm text-[var(--color-muted-foreground)]">
+            Optional. Let customers order and collect from you themselves. No delivery fee and no rider is involved.
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        <label
+          className={`p-4 border rounded-lg flex items-start gap-3 cursor-pointer ${enabled ? 'border-[var(--color-primary)]/30 bg-[var(--color-info)]/5' : 'border-[var(--color-border)]'}`}
+        >
+          <input
+            type="checkbox"
+            checked={enabled}
+            onChange={(e) => setEnabled(e.target.checked)}
+            className="mt-1 w-4 h-4 text-[var(--color-primary)]"
+          />
+          <div>
+            <span className="text-sm font-semibold text-[var(--color-foreground)]">Offer pickup</span>
+            <p className="text-xs text-[var(--color-muted-foreground)] mt-1">
+              Customers can choose pickup at checkout. When they arrive, ask for the 4-digit code on their order and enter it to hand the food over.
+            </p>
+          </div>
+        </label>
+
+        {enabled && (
+          <div>
+            <label className="block text-sm font-medium text-[var(--color-foreground)] mb-1" htmlFor="pickup-instructions">
+              Where to collect
+            </label>
+            <textarea
+              id="pickup-instructions"
+              value={instructions}
+              maxLength={500}
+              rows={3}
+              onChange={(e) => setInstructions(e.target.value)}
+              placeholder="e.g. Collect at the kitchen window behind the faculty gate."
+              className="w-full px-3 py-2 border border-[var(--color-border)] rounded-lg text-sm"
+            />
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-3 pt-2">
+          {saved && (
+            <span className="text-sm text-[var(--color-success)] flex items-center gap-1">
+              <Check className="w-4 h-4" /> Saved
+            </span>
+          )}
+          {save.isError && <span className="text-sm text-red-600">Could not save. Try again.</span>}
+          <button
+            onClick={() => save.mutate()}
+            disabled={save.isPending}
+            className="px-4 py-2 bg-[var(--color-primary)] text-white text-sm font-medium rounded-lg hover:bg-[var(--color-primary)]/90 transition-colors disabled:opacity-60"
+          >
+            Save Pickup Settings
+          </button>
+        </div>
+      </div>
+    </TonalCard>
+  );
+}
+
 function ServiceFeeCard({ profile }: { profile: VendorProfile }) {
   const queryClient = useQueryClient();
   const hasOverride = profile.serviceFeeKobo != null;
@@ -728,6 +821,8 @@ function OwnerSettingsView() {
             </div>
           </div>
         </TonalCard>
+
+        {profileQ.data && <PickupCard profile={profileQ.data} />}
 
         {profileQ.data && <ServiceFeeCard profile={profileQ.data} />}
 
